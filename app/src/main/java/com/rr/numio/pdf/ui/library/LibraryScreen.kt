@@ -50,11 +50,15 @@ import com.rr.numio.pdf.data.RecentFile
 import com.rr.numio.pdf.ui.PIcons
 import com.rr.numio.pdf.ui.theme.Numio
 
-private enum class Filter(val label: String) { Recent("Recent"), Starred("Starred") }
+private enum class Filter(val label: String) { Recent("Recent"), Starred("Starred"), Private("Private") }
 
 @Composable
 fun LibraryScreen(
     files: List<RecentFile>,
+    privateOpen: Boolean,
+    onOpenPrivate: () -> Unit,
+    onClosePrivate: () -> Unit,
+    onSetPrivate: (RecentFile, Boolean) -> Unit,
     onOpen: (RecentFile) -> Unit,
     onOpenPicker: () -> Unit,
     onStar: (RecentFile) -> Unit,
@@ -62,16 +66,23 @@ fun LibraryScreen(
     onSettings: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var filter by rememberSaveable { mutableStateOf(Filter.Recent) }
+    // Recent or Starred. The Private tab is showing exactly while Private is unlocked,
+    // so leaving the tab locks it again, and it's never open behind another tab.
+    var everydayFilter by rememberSaveable { mutableStateOf(Filter.Recent) }
+    val filter = if (privateOpen) Filter.Private else everydayFilter
     val now = remember(files) { System.currentTimeMillis() }
 
+    // Private PDFs only ever show inside the unlocked Private tab, search included:
+    // search there looks only at private PDFs, and everywhere else never sees them.
+    val everyday = Library.shown(files)
     val searching = query.isNotBlank()
     val shown = when {
-        searching -> Library.search(files, query)
-        filter == Filter.Starred -> Library.starred(files)
-        else -> Library.ordered(files)
+        searching -> Library.search(if (privateOpen) Library.privateFiles(files) else everyday, query)
+        privateOpen -> Library.privateFiles(files)
+        filter == Filter.Starred -> Library.starred(everyday)
+        else -> Library.ordered(everyday)
     }
-    val continueFile = if (searching) null else Library.ordered(files).firstOrNull()
+    val continueFile = if (searching || privateOpen) null else Library.ordered(everyday).firstOrNull()
 
     Box(Modifier.fillMaxSize().background(Numio.Bg)) {
         LazyColumn(
@@ -105,24 +116,44 @@ fun LibraryScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Filter.entries.forEach { f ->
-                                Chip(f.label, selected = f == filter, onClick = { filter = f })
+                                Chip(
+                                    f.label,
+                                    selected = f == filter,
+                                    locked = f == Filter.Private && !privateOpen,
+                                    onClick = {
+                                        when {
+                                            f == Filter.Private -> if (!privateOpen) onOpenPrivate()
+                                            else -> {
+                                                everydayFilter = f
+                                                if (privateOpen) onClosePrivate()
+                                            }
+                                        }
+                                    },
+                                )
                             }
                         }
                     }
                 } else {
                     item { SectionLabel(if (shown.isEmpty()) "No PDFs match “${query.trim()}”" else "Results") }
                 }
-                if (!searching && shown.isEmpty() && filter == Filter.Starred) {
+                if (!searching && shown.isEmpty() && filter != Filter.Recent) {
                     item {
                         Text(
-                            "Star a PDF to keep it here. Starred PDFs never drop off the list.",
+                            if (filter == Filter.Starred) "Star a PDF to keep it here. Starred PDFs never drop off the list."
+                            else "Nothing here yet. Tap ⋮ on a PDF and choose Move to Private to keep it here, behind your lock.",
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
                         )
                     }
                 }
                 items(shown, key = { it.uri }) { f ->
-                    FileRow(f, now, onClick = { onOpen(f) }, onStar = { onStar(f) }, onRemove = { onRemove(f) })
+                    FileRow(
+                        f, now,
+                        onClick = { onOpen(f) },
+                        onStar = { onStar(f) },
+                        onPrivate = { onSetPrivate(f, !f.isPrivate) },
+                        onRemove = { onRemove(f) },
+                    )
                 }
             }
         }
@@ -238,17 +269,19 @@ private fun ContinueCard(file: RecentFile, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun Chip(label: String, selected: Boolean, locked: Boolean = false, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
-    Box(
+    Row(
         Modifier
             .height(36.dp)
             .clip(shape)
             .then(if (selected) Modifier.background(Numio.Text) else Modifier.border(1.dp, Numio.Line, shape))
-            .clickable(role = Role.Tab, onClick = onClick)
+            .clickable(role = Role.Tab, onClickLabel = if (locked) "Unlock" else null, onClick = onClick)
             .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (locked) Icon(PIcons.Lock, contentDescription = "Locked", tint = Numio.TextDim, modifier = Modifier.size(14.dp))
         Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) Numio.Bg else Numio.Text)
     }
 }
@@ -259,6 +292,7 @@ private fun FileRow(
     now: Long,
     onClick: () -> Unit,
     onStar: () -> Unit,
+    onPrivate: () -> Unit,
     onRemove: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -295,6 +329,10 @@ private fun FileRow(
                 DropdownMenuItem(
                     text = { Text(if (file.starred) "Remove star" else "Star") },
                     onClick = { menu = false; onStar() },
+                )
+                DropdownMenuItem(
+                    text = { Text(if (file.isPrivate) "Move out of Private" else "Move to Private") },
+                    onClick = { menu = false; onPrivate() },
                 )
                 DropdownMenuItem(
                     text = { Text("Remove from list") },
