@@ -139,7 +139,7 @@ fun SettingsScreen(
             }
             Hint(
                 "Private PDFs: in the library, tap ⋮ on a PDF and choose Move to Private. " +
-                    "They're hidden from Recent, Starred and search, and the Private tab asks for your lock.",
+                    "They're hidden from Recent, Starred and search, the Private tab asks for your lock, and it locks again as soon as you leave it.",
             )
             Item(
                 title = "Clear the recent list",

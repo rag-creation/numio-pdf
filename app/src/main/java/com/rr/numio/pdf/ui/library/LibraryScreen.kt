@@ -31,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,6 +57,7 @@ fun LibraryScreen(
     files: List<RecentFile>,
     privateOpen: Boolean,
     onOpenPrivate: () -> Unit,
+    onClosePrivate: () -> Unit,
     onSetPrivate: (RecentFile, Boolean) -> Unit,
     onOpen: (RecentFile) -> Unit,
     onOpenPicker: () -> Unit,
@@ -66,23 +66,23 @@ fun LibraryScreen(
     onSettings: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var filter by rememberSaveable { mutableStateOf(Filter.Recent) }
+    // Recent or Starred. The Private tab is showing exactly while Private is unlocked,
+    // so leaving the tab locks it again, and it's never open behind another tab.
+    var everydayFilter by rememberSaveable { mutableStateOf(Filter.Recent) }
+    val filter = if (privateOpen) Filter.Private else everydayFilter
     val now = remember(files) { System.currentTimeMillis() }
 
-    // Private closed again (left the app a while, or it locked): back to Recent
-    LaunchedEffect(privateOpen) {
-        if (!privateOpen && filter == Filter.Private) filter = Filter.Recent
-    }
-    // Private PDFs only show in the Private tab, and in search while Private is open
+    // Private PDFs only ever show inside the unlocked Private tab, search included:
+    // search there looks only at private PDFs, and everywhere else never sees them.
     val everyday = Library.shown(files)
     val searching = query.isNotBlank()
     val shown = when {
-        searching -> Library.search(if (privateOpen) files else everyday, query)
-        filter == Filter.Private && privateOpen -> Library.privateFiles(files)
+        searching -> Library.search(if (privateOpen) Library.privateFiles(files) else everyday, query)
+        privateOpen -> Library.privateFiles(files)
         filter == Filter.Starred -> Library.starred(everyday)
         else -> Library.ordered(everyday)
     }
-    val continueFile = if (searching || filter == Filter.Private) null else Library.ordered(everyday).firstOrNull()
+    val continueFile = if (searching || privateOpen) null else Library.ordered(everyday).firstOrNull()
 
     Box(Modifier.fillMaxSize().background(Numio.Bg)) {
         LazyColumn(
@@ -121,7 +121,13 @@ fun LibraryScreen(
                                     selected = f == filter,
                                     locked = f == Filter.Private && !privateOpen,
                                     onClick = {
-                                        if (f == Filter.Private && !privateOpen) onOpenPrivate() else filter = f
+                                        when {
+                                            f == Filter.Private -> if (!privateOpen) onOpenPrivate()
+                                            else -> {
+                                                everydayFilter = f
+                                                if (privateOpen) onClosePrivate()
+                                            }
+                                        }
                                     },
                                 )
                             }

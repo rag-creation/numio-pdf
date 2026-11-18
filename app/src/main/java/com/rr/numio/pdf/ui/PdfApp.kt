@@ -218,6 +218,7 @@ fun PdfApp(
                     onOpenPrivate = {
                         if (!needsScreenLock()) guard("Private PDFs", "Unlock to see your private PDFs") { vm.privateOpen = true }
                     },
+                    onClosePrivate = { vm.privateOpen = false },
                     onSetPrivate = { f, value ->
                         if (!value || !needsScreenLock()) vm.setPrivate(f.uri, value)
                     },
