@@ -49,6 +49,7 @@ import com.rr.numio.pdf.data.Library
 import com.rr.numio.pdf.data.RecentFile
 import com.rr.numio.pdf.ui.PIcons
 import com.rr.numio.pdf.ui.theme.Numio
+import com.rr.numio.pdf.ui.theme.OfficialWordmark
 
 private enum class Filter(val label: String) { Recent("Recent"), Starred("Starred"), Private("Private") }
 
@@ -179,11 +180,7 @@ private fun Header(onSettings: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // RR's own Numio wordmark, used exactly as drawn
-        Image(
-            painter = painterResource(R.drawable.numio_wordmark),
-            contentDescription = "Numio",
-            modifier = Modifier.height(24.dp),
-        )
+        OfficialWordmark(dark = Numio.palette.isDark, modifier = Modifier.height(24.dp))
         Text("PDF Reader", style = MaterialTheme.typography.bodyMedium, color = Numio.TextDim, modifier = Modifier.weight(1f))
         IconButton(onClick = onSettings) {
             Icon(PIcons.Settings, contentDescription = "Settings", tint = Numio.TextDim)

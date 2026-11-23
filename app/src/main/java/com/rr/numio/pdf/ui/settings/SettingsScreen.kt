@@ -51,6 +51,7 @@ import androidx.compose.material3.SwitchDefaults
 import com.rr.numio.pdf.security.LockAfter
 import com.rr.numio.pdf.ui.theme.AppTheme
 import com.rr.numio.pdf.ui.theme.Numio
+import com.rr.numio.pdf.ui.theme.OfficialWordmark
 import kotlinx.coroutines.delay
 
 @Composable
@@ -154,6 +155,10 @@ fun SettingsScreen(
             ) { confirm = "signatures" }
 
             Section("About")
+            OfficialWordmark(
+                dark = Numio.palette.isDark,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).height(26.dp),
+            )
             Item(title = "Version", detail = version) { taps++ }
             Item(title = "Numio", detail = "getnumio.org: more private apps") { open("https://getnumio.org") }
             Item(title = "Source code", detail = "GPL-3.0, on GitHub") { open("https://github.com/rag-creation/numio-pdf") }
