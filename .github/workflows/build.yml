@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write   # lets CI keep one draft "Test build" release per branch
 
 jobs:
   build:
@@ -67,17 +67,40 @@ jobs:
         run: cp app/build/outputs/apk/debug/app-debug.apk PDFReaderTest.apk
 
       - uses: actions/upload-artifact@v4
+        continue-on-error: true   # a full storage quota must not fail the build
         with:
           name: PDFReaderTest.apk
           path: PDFReaderTest.apk
           # Test builds are installed soon after; keeping them a week stops them filling storage
-          retention-days: 7
+          retention-days: 3
 
       - uses: actions/upload-artifact@v4
+        continue-on-error: true   # a full storage quota must not fail the build
         with:
           name: build-reports
-          retention-days: 7
+          retention-days: 3
           path: |
             permissions.txt
             release-dependencies.txt
             app/build/reports/tests/
+
+      # The APK also goes to a DRAFT release, one per branch ("Test build (branch)", or
+      # "Test build" for main), replaced on every push. Release files don't count towards the
+      # Actions storage quota, so this keeps working even when the zip upload above can't.
+      # Drafts have no git tag and only RR can see them.
+      - name: Publish test build (draft)
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref || 'main' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          [ -f "PDFReaderTest.apk" ] || cp "PDFReaderTest.apk" "PDFReaderTest.apk"
+          if [ "$BRANCH" = "main" ]; then TITLE="Test build"; else TITLE="Test build ($BRANCH)"; fi
+          for id in $(gh api repos/$GITHUB_REPOSITORY/releases --jq ".[] | select(.draft and .name == \"$TITLE\") | .id"); do
+            gh api -X DELETE repos/$GITHUB_REPOSITORY/releases/$id
+          done
+          gh release create "test-${HEAD_SHA::7}" "PDFReaderTest.apk" --draft \
+            --target "$HEAD_SHA" \
+            --title "$TITLE" \
+            --notes "Latest test build of $BRANCH (${HEAD_SHA::7}). For testing only."
