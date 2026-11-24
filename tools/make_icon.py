@@ -1,137 +1,112 @@
-# Draws PDF Reader's launcher icons (release, test build, themed) from one set of shapes.
-# Run from anywhere: python3 tools/make_icon.py <repo root>
-import math, os, sys
-OUT = sys.argv[1]  # repo root
+# Draws PDF Reader's launcher icons (release, test build, themed) and the store icon
+# from one set of shapes. Run from anywhere: python3 tools/make_icon.py <repo root>
+#
+# The mark is "N.pdf": the angular Numio N. with "pdf" in front of it.
+# The "pdf" letter shapes were traced from the Peace Sans font (SIL Open Font License 1.1);
+# only the outlines are stored here, the font itself is not part of the app.
+# Everything is in adaptive-icon units (108 x 108) and stays inside the 66-unit safe circle.
+import os, re, sys
+OUT = sys.argv[1] if len(sys.argv) > 1 else "."
 
-# ---- The soft N (from the original mark, 1536x1024 artwork)
-L = [(500,285),(732,440),(610,530),(610,742),(500,742)]
-R = [(858,295),(962,295),(962,738),(732,577),(858,490)]
-DOT = (1062, 684, 64)
+AMBER = "FFC21A"      # Numio amber
+CREAM = "FBF1EE"      # "pdf" letters
+INK = "0F0F0E"        # same as @color/ic_launcher_background
+N_ALPHA = 0.70        # the N. is drawn slightly see-through so "pdf" stands out
 
-def soft(pts, r, tf):
-    n = len(pts); segs = []
-    for i in range(n):
-        p0, p, p1 = pts[i-1], pts[i], pts[(i+1) % n]
-        a = (p0[0]-p[0], p0[1]-p[1]); b = (p1[0]-p[0], p1[1]-p[1])
-        la, lb = math.hypot(*a), math.hypot(*b)
-        t = min(r, la*0.48, lb*0.48)
-        segs.append(((p[0]+a[0]/la*t, p[1]+a[1]/la*t), p, (p[0]+b[0]/lb*t, p[1]+b[1]/lb*t)))
-    f = lambda q: "%.2f,%.2f" % tf(q)
-    d = "M" + f(segs[0][0]) + " "
-    for i, (s, p, e) in enumerate(segs):
-        if i: d += "L" + f(s) + " "
-        d += "Q" + f(p) + " " + f(e) + " "
-    return d + "Z"
+N_LEFT = [(30.5, 32.76), (49.24, 47.3), (40.51, 54.4), (40.51, 75.24), (30.5, 75.24)]
+N_RIGHT = [(58.6, 32.76), (68.62, 32.76), (68.62, 75.24), (50.04, 60.54), (58.6, 53.43)]
+DOT = (74.27, 72.17, 3.07)  # cx, cy, r
+PDF_OUTER = "M44.01 55.77Q44.01 57.32 43.61 58.51Q43.21 59.7 42.54 60.52Q41.88 61.33 41.01 61.75Q40.14 62.18 39.2 62.18Q38.33 62.18 37.72 61.91Q37.12 61.65 36.73 61.33Q36.27 60.94 36 60.46V67.56H30.5V49.7H35.54L36 51.07Q36.27 50.61 36.73 50.22Q37.12 49.9 37.72 49.63Q38.33 49.35 39.2 49.35Q40.14 49.35 41.01 49.78Q41.88 50.2 42.54 51.01Q43.21 51.83 43.61 53.03Q44.01 54.23 44.01 55.77Z M44.98 55.77Q44.98 54.23 45.38 53.03Q45.78 51.83 46.44 51.01Q47.11 50.2 47.98 49.78Q48.85 49.35 49.79 49.35Q50.66 49.35 51.25 49.63Q51.85 49.9 52.24 50.22Q52.67 50.61 52.99 51.07V44.89H58.49V61.83H53.45L52.99 60.46Q52.67 60.94 52.24 61.33Q51.85 61.65 51.25 61.91Q50.66 62.18 49.79 62.18Q48.85 62.18 47.98 61.75Q47.11 61.33 46.44 60.52Q45.78 59.7 45.38 58.51Q44.98 57.32 44.98 55.77Z M61.06 50.38V50.04Q61.06 47.02 62.51 45.5Q63.97 43.97 66.56 43.97Q66.99 43.97 67.37 44.01Q67.75 44.04 68.02 44.09Q68.34 44.16 68.62 44.2V48.78Q68.46 48.76 68.32 48.74Q68.18 48.71 68.03 48.69Q67.88 48.67 67.7 48.67Q67.17 48.67 66.87 49.01Q66.56 49.35 66.56 50.04V50.38H68.62V54.96H66.56V61.83H61.06V54.96H59.46V50.38Z"
+PDF_HOLES = "M38.29 55.77Q38.29 54.9 37.92 54.47Q37.55 54.05 37.03 54.05Q36.5 54.05 36.13 54.47Q35.77 54.9 35.77 55.77Q35.77 56.64 36.13 57.06Q36.5 57.48 37.03 57.48Q37.55 57.48 37.92 57.06Q38.29 56.64 38.29 55.77Z M50.7 55.77Q50.7 56.64 51.07 57.06Q51.44 57.48 51.96 57.48Q52.49 57.48 52.86 57.06Q53.22 56.64 53.22 55.77Q53.22 54.9 52.86 54.47Q52.49 54.05 51.96 54.05Q51.44 54.05 51.07 54.47Q50.7 54.9 50.7 55.77Z"   # the round holes in the p and d
+
+def poly(pts):
+    return "M" + " L".join("%.2f,%.2f" % p for p in pts) + " Z"
 
 def circle(cx, cy, r):
     return "M%.2f,%.2f a%.2f,%.2f 0 1,1 %.2f,0 a%.2f,%.2f 0 1,1 %.2f,0 Z" % (cx-r, cy, r, r, 2*r, r, r, -2*r)
 
-def n_paths(x, y, width):
-    """The N placed with its top-left at (x,y), [width] wide, in icon units."""
-    k = width / 643.0
-    tf = lambda q: (x + (q[0]-483)*k, y + (q[1]-268)*k)
-    cx, cy = tf((DOT[0], DOT[1]))
-    return soft(L, 36, tf), soft(R, 36, tf), circle(cx, cy, DOT[2]*k), 34*k, tf, k
-
-# ---- Icon layout on a 108x108 adaptive canvas; artwork kept inside the 66 safe circle
-K = 50/304.0                         # page drawn 304 tall in the design, 50 here
-def P(x, y): return (54 + (x-215)*K, 54 + (y-212)*K)
-def ps(*xy): return " ".join("%.2f,%.2f" % P(xy[i], xy[i+1]) for i in range(0, len(xy), 2))
-def page_d():
-    # Page with rounded corners and a folded top-right corner
-    return ("M%s H%.2f L%s V%.2f Q%s %s H%.2f Q%s %s V%.2f Q%s %s Z" % (
-        ps(114,60), P(260,0)[0], ps(340,140), P(0,340)[1], ps(340,364), ps(316,364),
-        P(114,0)[0], ps(90,364), ps(90,340), P(0,84)[1], ps(90,60), ps(114,60)))
-def fold_cut_d():
-    return "M%s V%.2f Q%s %s H%.2f" % (ps(260,60), P(0,126)[1], ps(260,140), ps(274,140), P(340,0)[0])
-def fold_d():
-    return "M%s L%s H%.2f Q%s %s Z" % (ps(260,60), ps(340,140), P(274,0)[0], ps(260,140), ps(260,126))
-def pdf_d():
-    # Bold rounded P, D, F drawn as strokes
-    o = -8
-    p = "M%s V%.2f M%s H%.2f Q%s %s Q%s %s H%.2f" % (
-        ps(165+o,292), P(0,335)[1], ps(165+o,292), P(180+o,0)[0], ps(198+o,292), ps(198+o,307),
-        ps(198+o,322), ps(180+o,322), P(165+o,0)[0])
-    d = "M%s V%.2f H%.2f Q%s %s Q%s %s Z" % (
-        ps(208+o,292), P(0,335)[1], P(220+o,0)[0], ps(243+o,335), ps(243+o,313.5), ps(243+o,292), ps(220+o,292))
-    f = "M%s V%.2f M%s H%.2f M%s H%.2f" % (
-        ps(258+o,292), P(0,335)[1], ps(258+o,292), P(282+o,0)[0], ps(258+o,313), P(277+o,0)[0])
-    return p + " " + d + " " + f, 13*K
-
-def shine_d(tf, k):
-    a = tf((530,345)); b = tf((530,450)); c = tf((890,330)); d = tf((890,410))
-    lines = "M%.2f,%.2f L%.2f,%.2f M%.2f,%.2f L%.2f,%.2f" % (*a, *b, *c, *d)
-    sx, sy = tf((1040, 660))
-    return lines, 22*k, circle(sx, sy, 18*k)
-
-def variant(page, cut, fold, n_col, shine, text):
-    """Returns (vector drawable xml, svg body) for one look."""
-    nx, ny = P(145, 140); nw = 130*K
-    nl, nr, dot, grow, tf, k = n_paths(nx, ny, nw)
-    sh, shw, shdot = shine_d(tf, k)
-    pdf, pdfw = pdf_d()
-    items = [
-        ("fill", page_d(), page, None),
-        ("fill", fold_d(), fold, None) if fold else None,
-        ("stroke", fold_cut_d(), cut, 16*K),
-        ("both", nl, n_col, grow), ("both", nr, n_col, grow), ("fill", dot, n_col, None),
-        ("stroke", sh, shine, shw), ("fill", shdot, shine, None),
-        ("stroke", pdf, text, pdfw),
-    ]
-    xml = ['<?xml version="1.0" encoding="utf-8"?>',
-           '<!-- Generated: the soft Numio N on a PDF page. Drawn inside the 66dp safe circle. -->',
-           '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
-           '    android:width="108dp" android:height="108dp"',
-           '    android:viewportWidth="108" android:viewportHeight="108">']
-    svg = []
-    for it in items:
-        if not it: continue
-        kind, d, col, w = it
-        a = 'android:pathData="%s"' % d
-        if kind == "fill":
-            xml.append('    <path android:fillColor="#FF%s" %s />' % (col[1:], a))
-            svg.append('<path d="%s" fill="%s"/>' % (d, col))
-        elif kind == "stroke":
-            xml.append('    <path android:strokeColor="#FF%s" android:strokeWidth="%.2f" android:strokeLineCap="round" android:strokeLineJoin="round" %s />' % (col[1:], w, a))
-            svg.append('<path d="%s" fill="none" stroke="%s" stroke-width="%.2f" stroke-linecap="round" stroke-linejoin="round"/>' % (d, col, w))
-        else:
-            xml.append('    <path android:fillColor="#FF%s" android:strokeColor="#FF%s" android:strokeWidth="%.2f" android:strokeLineJoin="round" %s />' % (col[1:], col[1:], w, a))
-            svg.append('<path d="%s" fill="%s" stroke="%s" stroke-width="%.2f" stroke-linejoin="round"/>' % (d, col, col, w))
-    xml.append('</vector>')
-    return "\n".join(xml) + "\n", "".join(svg)
-
-A, BG, DARK = "#FFC21A", "#0F0F0E", "#2A2925"
-release_xml, release_svg = variant(A, BG, None, BG, "#5A5750", BG)          # 3: glossy black N + PDF
-debug_xml, debug_svg = variant(DARK, BG, A, A, "#FFF6D6", A)                 # 4: amber N on a dark page
-
-# Monochrome (themed icons): just the N, bigger
-nl, nr, dot, grow, tf, k = n_paths(54-17, 54-13, 34)
-mono = ['<?xml version="1.0" encoding="utf-8"?>',
-        '<!-- Themed icon layer (Android 13+): the soft Numio N on its own; the launcher picks the colour. -->',
+HEAD = ['<?xml version="1.0" encoding="utf-8"?>',
+        None,
         '<vector xmlns:android="http://schemas.android.com/apk/res/android"',
         '    android:width="108dp" android:height="108dp"',
         '    android:viewportWidth="108" android:viewportHeight="108">']
-for d in (nl, nr):
-    mono.append('    <path android:fillColor="#FF000000" android:strokeColor="#FF000000" android:strokeWidth="%.2f" android:strokeLineJoin="round" android:pathData="%s" />' % (grow, d))
-mono.append('    <path android:fillColor="#FF000000" android:pathData="%s" />' % dot)
-mono.append('</vector>')
+
+def vector(comment, paths):
+    lines = list(HEAD); lines[1] = "<!-- %s -->" % comment
+    for p in paths:
+        lines.append("    <path " + p + " />")
+    lines.append("</vector>")
+    return "\n".join(lines) + "\n"
+
+def fill(col, d, alpha=None, evenodd=False):
+    a = 'android:fillColor="#FF%s"' % col
+    if alpha is not None: a += ' android:fillAlpha="%.2f"' % alpha
+    if evenodd: a += ' android:fillType="evenOdd"'
+    return a + ' android:pathData="%s"' % d
+
+def colour_icon(n_col, pdf_col):
+    return [fill(n_col, poly(N_LEFT) + " " + poly(N_RIGHT), N_ALPHA),
+            fill(n_col, circle(*DOT), N_ALPHA),
+            fill(pdf_col, PDF_OUTER),
+            fill(INK, PDF_HOLES)]
 
 res = os.path.join(OUT, "app/src")
-open(os.path.join(res, "main/res/drawable/ic_launcher_foreground.xml"), "w").write(release_xml)
-os.makedirs(os.path.join(res, "debug/res/drawable"), exist_ok=True)
-open(os.path.join(res, "debug/res/drawable/ic_launcher_foreground.xml"), "w").write(debug_xml)
-open(os.path.join(res, "main/res/drawable/ic_launcher_monochrome.xml"), "w").write("\n".join(mono) + "\n")
+open(os.path.join(res, "main/res/drawable/ic_launcher_foreground.xml"), "w").write(
+    vector("Generated by tools/make_icon.py: N.pdf, amber N. with cream \"pdf\". Inside the 66dp safe circle.",
+           colour_icon(AMBER, CREAM)))
+open(os.path.join(res, "debug/res/drawable/ic_launcher_foreground.xml"), "w").write(
+    vector("Generated by tools/make_icon.py: test build, colours swapped (cream N., amber \"pdf\").",
+           colour_icon(CREAM, AMBER)))
+# Themed icon (Android 13+): one colour. The N and "pdf" share one even-odd path, so where the
+# letters cross the N they are cut out of it, and elsewhere they are solid. The launcher picks the colour.
+open(os.path.join(res, "main/res/drawable/ic_launcher_monochrome.xml"), "w").write(
+    vector("Generated by tools/make_icon.py: themed icon layer, \"pdf\" cut out where it crosses the N.",
+           [fill("000000", " ".join([poly(N_LEFT), poly(N_RIGHT), PDF_OUTER, PDF_HOLES]), evenodd=True),
+            fill("000000", circle(*DOT))]))
 
-def preview(body, name, size=512, mask=True):
-    # Shown the way a launcher crops it: the middle 72 of 108, rounded
-    clip = '<clipPath id="c"><rect x="18" y="18" width="72" height="72" rx="16"/></clipPath>' if mask else ""
-    s = ('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="18 18 72 72"><defs>%s</defs>'
-         '<g clip-path="url(#c)"><rect width="108" height="108" fill="%s"/>%s</g></svg>') % (size, size, clip, BG, body)
-    open(name, "w").write(s)
-preview(release_svg, "release.svg"); preview(debug_svg, "debug.svg")
-mono_svg = "".join('<path d="%s" fill="#FFC21A" stroke="#FFC21A" stroke-width="%.2f" stroke-linejoin="round"/>' % (d, grow) for d in (nl, nr)) + '<path d="%s" fill="#FFC21A"/>' % dot
-preview(mono_svg, "mono.svg")
-# Circle mask check: the safe zone
-s = ('<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 108 108"><rect width="108" height="108" fill="%s"/>%s'
-     '<circle cx="54" cy="54" r="33" fill="none" stroke="#E03131" stroke-width=".4"/></svg>') % (BG, release_svg)
-open("safe.svg", "w").write(s)
+# ---- Store icon (fastlane), 512 x 512, drawn with Pillow
+try:
+    from PIL import Image, ImageDraw
+except ImportError:
+    print("Pillow not installed: skipped the store icon"); sys.exit(0)
+
+def flatten(d, k):
+    """Split an M/L/H/V/Q/Z path into point lists, scaled by k."""
+    toks = re.findall(r"[MLHVQZ]|-?[0-9.]+", d)
+    out, cur, i, x, y = [], [], 0, 0.0, 0.0
+    def num():
+        nonlocal i; i += 1; return float(toks[i-1])
+    while i < len(toks):
+        t = toks[i]; i += 1
+        if t == "M":
+            if cur: out.append(cur)
+            x, y = num(), num(); cur = [(x, y)]
+        elif t == "L": x, y = num(), num(); cur.append((x, y))
+        elif t == "H": x = num(); cur.append((x, y))
+        elif t == "V": y = num(); cur.append((x, y))
+        elif t == "Q":
+            cx, cy, ex, ey = num(), num(), num(), num()
+            for s in range(1, 13):
+                u = s / 12.0
+                cur.append(((1-u)**2*x + 2*(1-u)*u*cx + u*u*ex, (1-u)**2*y + 2*(1-u)*u*cy + u*u*ey))
+            x, y = ex, ey
+        elif t == "Z":
+            if cur: out.append(cur)
+            cur = []
+    if cur: out.append(cur)
+    return [[(px*k, py*k) for px, py in c] for c in out]
+
+SS = 4; W = 512*SS; k = W/108.0
+rgb = lambda h, a=255: tuple(int(h[j:j+2], 16) for j in (0, 2, 4)) + (a,)
+img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+ImageDraw.Draw(img).rounded_rectangle([0, 0, W-1, W-1], radius=int(W*0.22), fill=rgb(INK))
+layer = Image.new("RGBA", (W, W), (0, 0, 0, 0)); dl = ImageDraw.Draw(layer)
+for pts in (N_LEFT, N_RIGHT):
+    dl.polygon([(px*k, py*k) for px, py in pts], fill=rgb(AMBER))
+cx, cy, r = DOT; dl.ellipse([(cx-r)*k, (cy-r)*k, (cx+r)*k, (cy+r)*k], fill=rgb(AMBER))
+alpha = layer.getchannel("A").point(lambda v: int(v*N_ALPHA)); layer.putalpha(alpha)
+img = Image.alpha_composite(img, layer); d = ImageDraw.Draw(img)
+for c in flatten(PDF_OUTER, k): d.polygon(c, fill=rgb(CREAM))
+for c in flatten(PDF_HOLES, k): d.polygon(c, fill=rgb(INK))
+img.resize((512, 512), Image.LANCZOS).save(os.path.join(OUT, "fastlane/metadata/android/en-US/images/icon.png"))
+print("done")
